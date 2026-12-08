@@ -291,3 +291,56 @@ EOF
     assert_success
     assert_line "[someone/else]: Configuring repo"
 }
+
+@test "push: creates pages via POST when missing" {
+    echo '{"pages":{"build_type":"legacy","source":{"branch":"apt-repo","path":"/"}}}' >"${CONFIG}"
+
+    run ./gh-repo-config push --config "${CONFIG}"
+    assert_success
+    assert_line "[testowner/gh-repo-config]: Configuring GitHub Pages"
+
+    run gh_calls
+    assert_output 'POST /repos/:owner/:repo/pages {"build_type":"legacy","source":{"branch":"apt-repo","path":"/"}}'
+}
+
+@test "push: creates pages then updates cname via PUT when missing" {
+    echo '{"pages":{"build_type":"legacy","source":{"branch":"gh-pages","path":"/"},"cname":"docs.example.com","https_enforced":true}}' >"${CONFIG}"
+
+    run ./gh-repo-config push --config "${CONFIG}"
+    assert_success
+
+    run gh_calls
+    assert_line 'POST /repos/:owner/:repo/pages {"build_type":"legacy","source":{"branch":"gh-pages","path":"/"}}'
+    assert_line 'PUT /repos/:owner/:repo/pages {"build_type":"legacy","source":{"branch":"gh-pages","path":"/"},"cname":"docs.example.com","https_enforced":true}'
+}
+
+@test "push: updates pages via PUT when already enabled" {
+    set_api GET /repos/:owner/:repo/pages '{"build_type":"legacy","source":{"branch":"main","path":"/"},"cname":null,"https_enforced":true}'
+    echo '{"pages":{"build_type":"legacy","source":{"branch":"apt-repo","path":"/"}}}' >"${CONFIG}"
+
+    run ./gh-repo-config push --config "${CONFIG}"
+    assert_success
+
+    run gh_calls
+    assert_output 'PUT /repos/:owner/:repo/pages {"build_type":"legacy","source":{"branch":"apt-repo","path":"/"}}'
+}
+
+@test "push: deletes pages when set to false or null" {
+    set_api GET /repos/:owner/:repo/pages '{"build_type":"legacy","source":{"branch":"apt-repo","path":"/"}}'
+    echo '{"pages":false}' >"${CONFIG}"
+
+    run ./gh-repo-config push --config "${CONFIG}"
+    assert_success
+
+    run gh_calls
+    assert_output 'DELETE /repos/:owner/:repo/pages '
+}
+
+@test "push: --dry-run reports no changes when live pages match" {
+    set_api GET /repos/:owner/:repo/pages '{"build_type":"legacy","source":{"branch":"apt-repo","path":"/"},"cname":null,"https_enforced":true}'
+    echo '{"pages":{"build_type":"legacy","source":{"branch":"apt-repo","path":"/"}}}' >"${CONFIG}"
+
+    run ./gh-repo-config push --config "${CONFIG}" --dry-run
+    assert_success
+    assert_line --partial "No changes: live settings already match"
+}

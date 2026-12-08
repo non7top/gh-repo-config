@@ -153,3 +153,28 @@ teardown() {
     run jq -c '.labels' "${CONFIG}"
     assert_output '[{"name":"autorelease: pending","color":"ededed","description":""}]'
 }
+
+@test "pull: omits pages when the endpoint 404s" {
+    run ./gh-repo-config pull --config "${CONFIG}"
+    assert_success
+    run jq -r 'has("pages")' "${CONFIG}"
+    assert_output "false"
+}
+
+@test "pull: records pages without https_enforced when cname is null" {
+    set_api GET /repos/:owner/:repo/pages '{"build_type":"legacy","source":{"branch":"apt-repo","path":"/"},"cname":null,"https_enforced":true,"status":"built"}'
+
+    run ./gh-repo-config pull --config "${CONFIG}"
+    assert_success
+    run jq -c '.pages' "${CONFIG}"
+    assert_output '{"build_type":"legacy","source":{"branch":"apt-repo","path":"/"}}'
+}
+
+@test "pull: keeps cname and https_enforced when pages uses a custom domain" {
+    set_api GET /repos/:owner/:repo/pages '{"build_type":"workflow","source":null,"cname":"docs.example.com","https_enforced":true}'
+
+    run ./gh-repo-config pull --config "${CONFIG}"
+    assert_success
+    run jq -c '.pages' "${CONFIG}"
+    assert_output '{"build_type":"workflow","cname":"docs.example.com","https_enforced":true}'
+}
