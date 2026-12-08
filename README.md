@@ -53,6 +53,7 @@ Each section is the request body of one GitHub API endpoint, using the API's own
 | `labels` | [Labels](https://docs.github.com/en/rest/issues/labels): `name`, `color`, `description` |
 | `environments` | [Create or update an environment](https://docs.github.com/en/rest/deployments/environments#create-or-update-an-environment), keyed by name |
 | `actions` | `permissions` and `workflow` are the bodies of [`PUT /actions/permissions`](https://docs.github.com/en/rest/actions/permissions) and `PUT /actions/permissions/workflow`. `workflow.can_approve_pull_request_reviews` is the "allow Actions to create and approve pull requests" setting that release-please needs. |
+| `pages` | [GitHub Pages](https://docs.github.com/en/rest/pages/pages#update-information-about-a-github-pages-site) (`build_type`, `source`, `cname`, `https_enforced`), or `false`/`null` to disable it |
 | `vulnerability_alerts` | `true` or `false`; the [endpoint](https://docs.github.com/en/rest/repos/repos#enable-vulnerability-alerts) has no body |
 
 Where the API has nothing usable, the file differs from it:

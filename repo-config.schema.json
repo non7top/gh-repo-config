@@ -89,6 +89,23 @@
         }
       }
     },
+    "pages": {
+      "description": "GitHub Pages site configuration (POST/PUT /repos/{owner}/{repo}/pages), or null/false to delete it. https://docs.github.com/en/rest/pages/pages#update-information-about-a-github-pages-site",
+      "type": ["object", "boolean", "null"],
+      "properties": {
+        "build_type": { "enum": ["legacy", "workflow"] },
+        "source": {
+          "type": "object",
+          "required": ["branch"],
+          "properties": {
+            "branch": { "type": "string" },
+            "path": { "enum": ["/", "/docs"] }
+          }
+        },
+        "cname": { "type": ["string", "null"] },
+        "https_enforced": { "type": "boolean" }
+      }
+    },
     "vulnerability_alerts": {
       "description": "true calls PUT /repos/{owner}/{repo}/vulnerability-alerts, false calls DELETE. https://docs.github.com/en/rest/repos/repos#enable-vulnerability-alerts",
       "type": "boolean"

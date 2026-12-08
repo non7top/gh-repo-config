@@ -182,6 +182,18 @@ app::ruleset_get_to_put() {
     jq '{name, target, enforcement, bypass_actors, conditions, rules} | with_entries(select(.value != null))'
 }
 
+# Transform GET /repos/{owner}/{repo}/pages response into the writable PUT shape.
+# https_enforced is only kept when a custom domain (cname) is set; on *.github.io
+# sites GitHub reports https_enforced: true in GET but rejects it on PUT with 404.
+app::pages_get_to_put() {
+    jq '{
+        build_type,
+        source: (if .source then {branch: .source.branch, path: .source.path} else null end),
+        cname,
+        https_enforced: (if .cname != null then .https_enforced else null end)
+    } | with_entries(select(.value != null))'
+}
+
 # Keep only the writable fields of GET /repos/{owner}/{repo} (PATCH body).
 app::repo_get_to_patch() {
     jq '{
@@ -375,6 +387,11 @@ app::live_doc() {
         alerts_enabled="true"
     fi
 
+    local pages_json="null" pages_raw=""
+    if pages_raw=$("${_GH}" api /repos/:owner/:repo/pages 2>/dev/null); then
+        pages_json=$(printf '%s' "${pages_raw}" | app::pages_get_to_put)
+    fi
+
     jq -n \
         --argjson repo "${repo_json}" \
         --argjson topics "${topics_json}" \
@@ -383,6 +400,7 @@ app::live_doc() {
         --argjson labels "${labels_json}" \
         --argjson environments "${environments_json}" \
         --argjson actions "${actions_json}" \
+        --argjson pages "${pages_json}" \
         --argjson vulnerability_alerts "${alerts_enabled}" \
         '{
             repo: $repo,
@@ -392,6 +410,7 @@ app::live_doc() {
             labels: $labels,
             environments: $environments,
             actions: $actions,
+            pages: $pages,
             vulnerability_alerts: $vulnerability_alerts
         } | with_entries(select(.value != null))'
 }
@@ -440,6 +459,10 @@ app::desired_doc() {
                 | if $prune then with_entries(select(.key | in($c.environments))) else . end)
           else . end)
         | (if $c | has("actions") then .actions = ((.actions // {}) * $c.actions) else . end)
+        | (if $c | has("pages") then
+            if ($c.pages == null or $c.pages == false) then del(.pages)
+            else .pages = ((.pages // {}) * $c.pages) end
+          else . end)
         | (if $c | has("vulnerability_alerts") then .vulnerability_alerts = $c.vulnerability_alerts else . end)
         ' <<<"${live}"
 }
@@ -475,6 +498,7 @@ app::pull() {
             labels: "https://docs.github.com/en/rest/issues/labels",
             environments: "https://docs.github.com/en/rest/deployments/environments#create-or-update-an-environment",
             actions: "https://docs.github.com/en/rest/actions/permissions",
+            pages: "https://docs.github.com/en/rest/pages/pages#update-information-about-a-github-pages-site",
             vulnerability_alerts: "https://docs.github.com/en/rest/repos/repos#enable-vulnerability-alerts"
         } as $defaults
         | . as $doc
@@ -695,6 +719,26 @@ app::push() {
         fi
         if jq -e '.actions | has("workflow")' "${APP_CONFIG}" >/dev/null; then
             app::write PUT /repos/:owner/:repo/actions/permissions/workflow "$(app::cfg '.actions.workflow')"
+        fi
+    fi
+
+    if app::has pages; then
+        log:api "${repo}" "Configuring GitHub Pages"
+        local pages_body
+        pages_body=$(app::cfg '.pages')
+        if [ "${pages_body}" = "null" ] || [ "${pages_body}" = "false" ]; then
+            if "${_GH}" api /repos/:owner/:repo/pages >/dev/null 2>&1; then
+                app::write DELETE /repos/:owner/:repo/pages
+            fi
+        elif "${_GH}" api /repos/:owner/:repo/pages >/dev/null 2>&1; then
+            app::write PUT /repos/:owner/:repo/pages "${pages_body}"
+        else
+            local create_body
+            create_body=$(jq -c '{build_type, source} | with_entries(select(.value != null))' <<<"${pages_body}")
+            app::write POST /repos/:owner/:repo/pages "${create_body}"
+            if jq -e 'has("cname") or has("https_enforced")' <<<"${pages_body}" >/dev/null; then
+                app::write PUT /repos/:owner/:repo/pages "${pages_body}"
+            fi
         fi
     fi
 
